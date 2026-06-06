@@ -37,6 +37,8 @@ const SIG_ALGO_OID_MAP = {
   '1.3.101.113': 'ed448',
 };
 
+const SCT_EXTENSION_OID = '1.3.6.1.4.1.11129.2.4.2';
+
 const EXT_OID_NAME_MAP = {
   '2.5.29.14': 'subjectKeyIdentifier',
   '2.5.29.15': 'keyUsage',
@@ -61,6 +63,7 @@ const EXT_OID_NAME_MAP = {
   '2.5.29.29': 'certificateIssuer',
   '2.5.29.46': 'freshestCRL',
   '1.3.6.1.5.5.7.48.1.5': 'ocspNonce',
+  [SCT_EXTENSION_OID]: 'signedCertificateTimestampList',
 };
 
 const EXT_KEY_USAGE_OID_MAP = {
@@ -119,6 +122,7 @@ const RevocationStatus = {
 };
 
 module.exports = {
+  SCT_EXTENSION_OID,
   OID_NAME_MAP,
   SIG_ALGO_OID_MAP,
   EXT_OID_NAME_MAP,

@@ -10,6 +10,8 @@ const {
   getTestCertificateById,
   generateAllTestCertificates,
 } = require('./test_certificates');
+const { ctLog } = require('./ct_log');
+const { verifyEmbeddedSCTs, getEmbeddedSCTs } = require('./sct_parser');
 
 const app = express();
 const PORT = process.env.PORT || 8006;
@@ -31,17 +33,26 @@ async function initialize() {
 app.get('/', (req, res) => {
   res.json({
     name: 'X.509 证书解析与吊销验证 API',
-    version: '1.0.0',
+    version: '1.1.0',
+    features: ['证书解析', '证书链构建与验证', '吊销状态检查', '批量分析', '证书透明度日志(CT)'],
     endpoints: {
       'POST /api/v1/certificate/parse': '解析证书',
       'POST /api/v1/certificate/chain/build': '构建证书链',
       'POST /api/v1/certificate/chain/verify': '验证证书链',
       'POST /api/v1/certificate/revocation/check': '检查证书吊销状态',
-      'POST /api/v1/certificates/batch/analyze': '批量分析证书',
+      'POST /api/v1/certificates/batch/analyze': '批量分析证书(含SCT解析)',
       'GET /api/v1/test-certificates': '获取所有测试证书',
       'GET /api/v1/test-certificates/{cert_id}': '根据 ID 获取测试证书',
       'GET /api/v1/health': '健康检查',
       'GET /api/v1/init': '手动初始化',
+      'GET /api/v1/ct/log': '获取CT日志基本信息',
+      'POST /api/v1/ct/add-chain': '向CT日志提交证书',
+      'GET /api/v1/ct/sth': '获取当前STH(签名树头)',
+      'GET /api/v1/ct/sth-consistency': '获取STH一致性证明',
+      'GET /api/v1/ct/proof/by-index': '按叶子索引获取审计证明',
+      'GET /api/v1/ct/proof/by-hash': '按叶子哈希获取审计证明',
+      'POST /api/v1/ct/sct/verify': '验证SCT有效性',
+      'POST /api/v1/ct/sct/parse': '解析证书中嵌入的SCT列表',
     },
   });
 });
@@ -162,6 +173,7 @@ app.post('/api/v1/certificates/batch/analyze', async (req, res) => {
       format = 'pem',
       expiring_days_threshold = 30,
       check_revocation_status = false,
+      check_sct = true,
     } = req.body;
 
     if (!certificates || !Array.isArray(certificates)) {
@@ -172,7 +184,8 @@ app.post('/api/v1/certificates/batch/analyze', async (req, res) => {
       certificates,
       format,
       expiring_days_threshold,
-      check_revocation_status
+      check_revocation_status,
+      check_sct
     );
 
     res.json(result);
@@ -207,6 +220,170 @@ app.get('/api/v1/test-certificates/:cert_id', async (req, res) => {
     res.json(cert);
   } catch (e) {
     res.status(500).json({ error: `获取测试证书失败: ${e.message}` });
+  }
+});
+
+app.get('/api/v1/ct/log', (req, res) => {
+  try {
+    const info = ctLog.getLogInfo();
+    res.json(info);
+  } catch (e) {
+    res.status(500).json({ error: `获取CT日志信息失败: ${e.message}` });
+  }
+});
+
+app.post('/api/v1/ct/add-chain', async (req, res) => {
+  try {
+    const { certificate, certificates, format = 'pem' } = req.body;
+
+    if (certificate) {
+      const result = ctLog.submitCertificate(certificate, format);
+      res.json({
+        status: 'success',
+        sct: result.sct,
+        leaf_index: result.leaf_index,
+      });
+      return;
+    }
+
+    if (certificates && Array.isArray(certificates)) {
+      const results = [];
+      for (const cert of certificates) {
+        const result = ctLog.submitCertificate(cert, format);
+        results.push(result);
+      }
+      res.json({
+        status: 'success',
+        count: results.length,
+        results: results,
+      });
+      return;
+    }
+
+    res.status(400).json({ error: 'certificate 或 certificates 参数不能为空' });
+  } catch (e) {
+    res.status(400).json({ error: `提交证书失败: ${e.message}` });
+  }
+});
+
+app.get('/api/v1/ct/sth', (req, res) => {
+  try {
+    const sth = ctLog.getSTH();
+    res.json(sth);
+  } catch (e) {
+    res.status(500).json({ error: `获取STH失败: ${e.message}` });
+  }
+});
+
+app.get('/api/v1/ct/sth-consistency', (req, res) => {
+  try {
+    const first = parseInt(req.query.first);
+    const second = parseInt(req.query.second);
+
+    if (isNaN(first) || isNaN(second)) {
+      return res.status(400).json({ error: 'first 和 second 参数必须是数字' });
+    }
+
+    if (first < 0 || second < 0) {
+      return res.status(400).json({ error: 'first 和 second 参数必须是非负数' });
+    }
+
+    if (first > second) {
+      return res.status(400).json({ error: 'first 必须小于等于 second' });
+    }
+
+    const proof = ctLog.getSTHConsistency(first, second);
+    res.json({
+      first,
+      second,
+      consistency: proof,
+    });
+  } catch (e) {
+    res.status(400).json({ error: `获取一致性证明失败: ${e.message}` });
+  }
+});
+
+app.get('/api/v1/ct/proof/by-index', (req, res) => {
+  try {
+    const leaf_index = parseInt(req.query.leaf_index);
+    let tree_size = req.query.tree_size ? parseInt(req.query.tree_size) : null;
+
+    if (isNaN(leaf_index)) {
+      return res.status(400).json({ error: 'leaf_index 参数必须是数字' });
+    }
+
+    if (tree_size !== null && isNaN(tree_size)) {
+      return res.status(400).json({ error: 'tree_size 参数必须是数字' });
+    }
+
+    const proof = ctLog.getAuditProofByIndex(leaf_index, tree_size);
+    res.json(proof);
+  } catch (e) {
+    res.status(400).json({ error: `获取审计证明失败: ${e.message}` });
+  }
+});
+
+app.get('/api/v1/ct/proof/by-hash', (req, res) => {
+  try {
+    const { hash } = req.query;
+    let tree_size = req.query.tree_size ? parseInt(req.query.tree_size) : null;
+
+    if (!hash) {
+      return res.status(400).json({ error: 'hash 参数不能为空' });
+    }
+
+    if (tree_size !== null && isNaN(tree_size)) {
+      return res.status(400).json({ error: 'tree_size 参数必须是数字' });
+    }
+
+    const proof = ctLog.getAuditProofByHash(hash, tree_size);
+    res.json(proof);
+  } catch (e) {
+    res.status(400).json({ error: `获取审计证明失败: ${e.message}` });
+  }
+});
+
+app.post('/api/v1/ct/sct/verify', (req, res) => {
+  try {
+    const { sct, certificate, format = 'pem' } = req.body;
+
+    if (!sct) {
+      return res.status(400).json({ error: 'sct 参数不能为空' });
+    }
+
+    if (!certificate) {
+      return res.status(400).json({ error: 'certificate 参数不能为空' });
+    }
+
+    const result = ctLog.verifySCT(sct, certificate, format);
+    res.json(result);
+  } catch (e) {
+    res.status(400).json({ error: `SCT验证失败: ${e.message}` });
+  }
+});
+
+app.post('/api/v1/ct/sct/parse', (req, res) => {
+  try {
+    const { certificate, format = 'pem', verify = true } = req.body;
+
+    if (!certificate) {
+      return res.status(400).json({ error: 'certificate 参数不能为空' });
+    }
+
+    let result;
+    if (verify) {
+      result = verifyEmbeddedSCTs(certificate, format);
+    } else {
+      const scts = getEmbeddedSCTs(certificate, format);
+      result = {
+        count: scts.length,
+        scts: scts,
+      };
+    }
+
+    res.json(result);
+  } catch (e) {
+    res.status(400).json({ error: `解析SCT失败: ${e.message}` });
   }
 });
 

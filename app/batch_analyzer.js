@@ -2,6 +2,7 @@ const { parseCertificate, loadCertificate, parseCrlDistributionPoints, parseAuth
 const { checkRevocation } = require('./revocation_checker');
 const { KeyStrength, OBSOLETE_SIGNATURE_ALGORITHMS, RevocationStatus } = require('./constants');
 const { bigIntToString } = require('./utils');
+const { verifyEmbeddedSCTs } = require('./sct_parser');
 
 function assessKeyStrength(algorithm, keySize, curveName = null) {
   const algo = algorithm.toUpperCase();
@@ -180,7 +181,7 @@ function analyzeCertificate(parsed, expiringDaysThreshold = 30) {
   return analysis;
 }
 
-function analyzeCertificates(certificatesData, format = 'pem', expiringDaysThreshold = 30, checkRevocationStatus = false) {
+function analyzeCertificates(certificatesData, format = 'pem', expiringDaysThreshold = 30, checkRevocationStatus = false, checkSCT = true) {
   const analyses = [];
   const summary = {
     total: 0,
@@ -194,6 +195,8 @@ function analyzeCertificates(certificatesData, format = 'pem', expiringDaysThres
     score_medium: 0,
     score_poor: 0,
     score_dangerous: 0,
+    with_scts: 0,
+    locally_verified_scts: 0,
   };
 
   for (const certData of certificatesData) {
@@ -205,6 +208,30 @@ function analyzeCertificates(certificatesData, format = 'pem', expiringDaysThres
     }
 
     const analysis = analyzeCertificate(parsed, expiringDaysThreshold);
+
+    if (checkSCT) {
+      try {
+        const sctResult = verifyEmbeddedSCTs(certData, format);
+        analysis.embedded_scts = sctResult;
+
+        if (sctResult.count > 0) {
+          summary.with_scts++;
+          const verifiedCount = sctResult.scts.filter(s => s.locally_verified === true).length;
+          summary.locally_verified_scts += verifiedCount;
+        }
+      } catch (e) {
+        analysis.embedded_scts = {
+          count: 0,
+          scts: [],
+          error: e.message,
+        };
+      }
+    } else {
+      analysis.embedded_scts = {
+        count: 0,
+        scts: [],
+      };
+    }
 
     summary.total++;
 
