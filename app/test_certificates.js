@@ -3,7 +3,7 @@ const {
   addRevokedCertificate,
   initMockRevocationData,
 } = require('./revocation_checker');
-const { certToPem, privateKeyToPem } = require('./utils');
+const { certToPem, privateKeyToPem, encodeNameConstraints } = require('./utils');
 
 let testCertificates = [];
 
@@ -164,10 +164,14 @@ function createLeafCertificate(subjectKwargs, issuerCert, issuerPrivateKey, notB
   }
 
   if (options.nameConstraints) {
+    const ncValue = encodeNameConstraints(
+      options.nameConstraints.permittedDnsNames || [],
+      options.nameConstraints.excludedDnsNames || []
+    );
     extensions.push({
       id: '2.5.29.30',
       critical: true,
-      value: forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SEQUENCE, true, []),
+      value: ncValue,
     });
   }
 
@@ -352,12 +356,13 @@ function generateAllTestCertificates() {
     'sha256'
   );
 
+  const ncExtValue = encodeNameConstraints(['good-domain.com'], []);
   ncIntermediateCert.setExtensions([
     ...ncIntermediateCert.extensions,
     {
       id: '2.5.29.30',
       critical: true,
-      value: forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SEQUENCE, true, []),
+      value: ncExtValue,
     },
   ]);
   ncIntermediateCert.sign(rootKey, forge.md.sha256.create());
@@ -378,8 +383,8 @@ function generateAllTestCertificates() {
       keySize: 2048,
       signatureAlgorithm: 'sha256',
       nameConstraints: {
-        permitted: [{ type: 2, value: 'good-domain.com' }],
-        excluded: [],
+        permittedDnsNames: ['good-domain.com'],
+        excludedDnsNames: [],
       },
     }
   );

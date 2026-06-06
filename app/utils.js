@@ -154,6 +154,64 @@ function getDaysBetween(date1, date2) {
   return Math.floor((date2 - date1) / oneDay);
 }
 
+function encodeNameConstraints(permittedDnsNames = [], excludedDnsNames = []) {
+  const asn1 = forge.asn1;
+
+  function buildGeneralSubtrees(dnsNames) {
+    const subtrees = [];
+    dnsNames.forEach(dnsName => {
+      const generalName = asn1.create(
+        asn1.Class.CONTEXT_SPECIFIC,
+        2,
+        false,
+        dnsName
+      );
+      const generalSubtree = asn1.create(
+        asn1.Class.UNIVERSAL,
+        asn1.Type.SEQUENCE,
+        true,
+        [generalName]
+      );
+      subtrees.push(generalSubtree);
+    });
+    return asn1.create(
+      asn1.Class.UNIVERSAL,
+      asn1.Type.SEQUENCE,
+      true,
+      subtrees
+    );
+  }
+
+  const nameConstraintsSeq = asn1.create(
+    asn1.Class.UNIVERSAL,
+    asn1.Type.SEQUENCE,
+    true,
+    []
+  );
+
+  if (permittedDnsNames.length > 0) {
+    const permitted = asn1.create(
+      asn1.Class.CONTEXT_SPECIFIC,
+      0,
+      true,
+      [buildGeneralSubtrees(permittedDnsNames)]
+    );
+    nameConstraintsSeq.value.push(permitted);
+  }
+
+  if (excludedDnsNames.length > 0) {
+    const excluded = asn1.create(
+      asn1.Class.CONTEXT_SPECIFIC,
+      1,
+      true,
+      [buildGeneralSubtrees(excludedDnsNames)]
+    );
+    nameConstraintsSeq.value.push(excluded);
+  }
+
+  return nameConstraintsSeq;
+}
+
 module.exports = {
   nameToDict,
   nameToString,
@@ -174,4 +232,5 @@ module.exports = {
   getCertAuthorityKeyIdentifier,
   parseExtKeyUsageOid,
   getDaysBetween,
+  encodeNameConstraints,
 };

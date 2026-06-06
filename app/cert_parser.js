@@ -183,6 +183,55 @@ function parseNameConstraints(ext) {
     });
   }
 
+  if (permitted.length === 0 && excluded.length === 0 && typeof ext.value === 'string') {
+    try {
+      const derBytes = forge.util.createBuffer(ext.value);
+      const asn1 = forge.asn1.fromDer(derBytes);
+
+      function parseGeneralName(gnAsn1) {
+        if (gnAsn1.tagClass === forge.asn1.Class.CONTEXT_SPECIFIC) {
+          switch (gnAsn1.type) {
+            case 2: return { prefix: 'DNS:', value: gnAsn1.value };
+            case 7: return { prefix: 'IP:', value: gnAsn1.value };
+            case 1: return { prefix: 'EMAIL:', value: gnAsn1.value };
+            case 6: return { prefix: 'URI:', value: gnAsn1.value };
+            default: return null;
+          }
+        }
+        return null;
+      }
+
+      function parseGeneralSubtrees(subtreesAsn1) {
+        const result = [];
+        if (!subtreesAsn1 || !subtreesAsn1.value) return result;
+        subtreesAsn1.value.forEach(subtree => {
+          if (subtree.value && subtree.value.length > 0) {
+            const gn = parseGeneralName(subtree.value[0]);
+            if (gn) result.push(gn);
+          }
+        });
+        return result;
+      }
+
+      if (asn1.value && asn1.value.length > 0) {
+        asn1.value.forEach(seq => {
+          if (seq.tagClass === forge.asn1.Class.CONTEXT_SPECIFIC) {
+            if (seq.value && seq.value.length > 0) {
+              const subtrees = parseGeneralSubtrees(seq.value[0]);
+              subtrees.forEach(gn => {
+                if (seq.type === 0) {
+                  permitted.push(gn.prefix + gn.value);
+                } else if (seq.type === 1) {
+                  excluded.push(gn.prefix + gn.value);
+                }
+              });
+            }
+          }
+        });
+      }
+    } catch (e) {}
+  }
+
   return [permitted, excluded];
 }
 

@@ -82,11 +82,14 @@ function verifySignature(cert, issuerCert) {
       } catch (e) {}
 
       try {
-        const decoded = publicKey.encrypt(signatureBytes, 'RAW');
-        const decryptedHex = forge.util.bytesToHex(decoded);
         const digestInfo = forge.pki.rsa.decrypt(signatureBytes, publicKey, null, true);
-        const parsed = forge.pki.decryptRsaOaep(signatureBytes, publicKey, hash);
-        return [true, null];
+        if (digestInfo && digestInfo.digest && digest) {
+          const digestInfoHex = forge.util.bytesToHex(digestInfo.digest);
+          const expectedHex = forge.util.bytesToHex(digest);
+          if (digestInfoHex === expectedHex) {
+            return [true, null];
+          }
+        }
       } catch (e) {}
 
       return [false, 'Invalid signature'];
@@ -166,7 +169,7 @@ function checkCAKeyUsage(cert) {
       return [false, 'CA certificate missing keyUsage extension'];
     }
 
-    if (!(kuExt.keyUsage & 0x04)) {
+    if (!kuExt.keyCertSign) {
       return [false, 'CA certificate missing keyCertSign in keyUsage'];
     }
   } catch (e) {
