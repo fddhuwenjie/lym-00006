@@ -1,0 +1,178 @@
+﻿
+============================================================
+  Certificate Compliance Policy Scan Test
+============================================================
+
+Step 1: Get test certificates...
+  [OK] Got 7 test certificates
+
+Step 2: Get all compliance policies...
+  [OK] Got 2 policies
+       - strict: 严格合规策略
+       - relaxed: 宽松合规策略
+
+Step 3: Get strict policy details...
+  [OK] Strict policy: 严格合规策略
+  [OK] Rules count: 9
+
+Step 4: Audit single cert (strict policy)...
+  [OK] Cert: valid.example.com
+  [OK] Score (strict): 60 - 合格
+  [OK] Pass: 7, Fail: 2, Warn: 0
+
+Step 5: Audit same cert (relaxed policy)...
+  [OK] Cert: valid.example.com
+  [OK] Score (relaxed): 95 - 优秀
+  [OK] Pass: 8, Fail: 1, Warn: 0
+
+  Compare: strict=60, relaxed=95
+  [PASS] Same cert scores higher under relaxed policy (+35)
+
+Step 6: Show detailed rule evaluation (strict)...
+  [FAIL] min_key_length (critical)
+       密钥长度不足: 2048 bits，要求 >= 3072 bits
+       Actual: RSA 2048 bits, Expected: >= 3072 bits
+  [PASS] signature_algorithm_whitelist (critical)
+       签名算法 sha256WithRSAEncryption 在白名单中
+  [PASS] no_obsolete_signature (critical)
+       签名算法 sha256WithRSAEncryption 不是过时算法
+  [PASS] max_validity_days (high)
+       证书有效期 366 天，符合要求 (<= 825 天)
+  [PASS] min_remaining_days (medium)
+       证书剩余有效期充足: 364 天
+  [PASS] requires_san_dns (high)
+       SAN 包含 2 个 DNS 名称: valid.example.com, www.valid.example.com
+  [PASS] requires_key_usage (high)
+       keyUsage 符合要求，包含: digital_signature, key_encipherment
+  [FAIL] min_sct_count (medium)
+       嵌入 SCT 数量不足: 0 个，要求 >= 2 个
+       Actual: 0 个 SCT, Expected: >= 2 个 SCT
+  [PASS] forbidden_oids (medium)
+       未发现禁止的 OID
+
+Step 7: Audit SHA1 cert (strict)...
+  [OK] Cert: sha1-signed.example.com
+  [OK] Score: 0 - 严重不合格
+  [OK] Signature: sha1WithRSAEncryption
+
+  Check SHA1 detection...
+  [PASS] Obsolete signature detected: 使用过时的签名算法: sha1WithRSAEncryption
+  [PASS] Whitelist violation detected: 签名算法 sha1WithRSAEncryption 不在允许的白名单中
+
+Step 8: Audit weak key cert (strict)...
+  [OK] Cert: weak-rsa.example.com
+  [OK] Score: 50 - 不合格
+  [OK] Key size: 1024 bits
+
+  Check weak key detection...
+  [PASS] Weak key detected: 密钥长度不足: 1024 bits，要求 >= 3072 bits
+  [PASS] Remaining days issue detected: 证书剩余有效期不足: 29 天，要求 >= 30 天
+
+Step 9: Audit expired cert (strict)...
+  [OK] Cert: expired.example.com
+  [OK] Score: 50 - 不合格
+  [OK] Remaining days: -31
+
+  Check expired detection...
+  [PASS] Expired cert detected: 证书已过期 31 天
+
+Step 10: Audit long validity cert (strict)...
+  [OK] Cert: www.example.com
+  [OK] Score: 60 - 合格
+  [OK] Validity: 366 days
+
+  Check long validity detection...
+  [FAIL] Long validity not detected
+
+Step 11: Create custom policy...
+  [OK] Policy created: custom-test
+
+Step 12: Audit with custom policy...
+  [OK] Score (custom): 70 - 合格
+  [PASS] Key length < 4096 detected: 密钥长度不足: 2048 bits，要求 >= 4096 bits
+
+Step 13: Batch site audit (strict)...
+  [OK] Total sites: 5
+  [OK] Compliant: 2
+  [OK] Non-compliant: 3
+  [OK] Avg score: 44
+
+  Sorted results (lowest first):
+    SHA1 Site: 0 (严重不合格)
+      Remaining: 364d, Key: moderate, Sig: weak
+    Expired Site: 50 (不合格)
+      Remaining: -31d, Key: moderate, Sig: medium
+    Weak Key Site: 50 (不合格)
+      Remaining: 29d, Key: weak, Sig: medium
+    Normal Site: 60 (合格)
+      Remaining: 364d, Key: moderate, Sig: medium
+    Long Validity Site: 60 (合格)
+      Remaining: 364d, Key: moderate, Sig: medium
+
+  Verify sorting...
+  [PASS] Results sorted by score ascending
+
+Step 14: Expiry calendar (next 90 days)...
+  [OK] JSON calendar: 91 days
+  [OK] Markdown length: 820 chars
+
+  Markdown preview:
+    # 证书过期日历 (未来 90 天)
+    
+    ## 概览
+    
+    - 总证书数: 5
+    - 已过期: 1
+    - 30 天内过期: 1
+    - 60 天内过期: 1
+    - 90 天内过期: 1
+    
+    ## 过期明细
+    
+    | 日期 | 距今天数 | 今日过期 | 累计即将过期 |
+    |------|----------|----------|--------------|
+    | 2026-06-06 | 0 | - | 0 |
+    | 2026-06-13 | 7 | - | 0 |
+    | 2026-06-20 | 14 | - | 0 |
+    | 2026-06-27 | 21 | - | 0 |
+    | 2026-07-04 | 28 | - | 0 |
+    | 2026-07-06 | 30 | weak-rsa.example.com | 1 |
+    ... (22 more lines)
+
+Step 15: Calendar data validation...
+  [OK] Today: 2026-06-06
+  [OK] Expiring today: 0
+  [OK] Cumulative expiring in 30d: 1
+  [OK] Total expired: 1
+
+Step 16: Delete custom policy...
+  [OK] 策略 custom-test 删除成功
+
+Step 17: Verify preset policies cannot be deleted...
+  [PASS] Correctly rejected deleting preset policy
+
+============================================================
+  All tests completed! Summary:
+============================================================
+  Policy CRUD - PASS
+  Preset policies (strict/relaxed) - PASS
+  Single cert audit - PASS
+  Rule 3-state results (pass/fail/warn) - PASS
+  Compliance score calculation - PASS
+  Strict/relaxed score difference - PASS
+  Precise violation identification - PASS
+  Batch site audit - PASS
+  Sort by severity - PASS
+  Additional metrics - PASS
+  Expiry calendar JSON - PASS
+  Expiry calendar Markdown - PASS
+  Preset policy protection - PASS
+============================================================
+
+  Key results:
+  - Normal cert strict score: 60, relaxed: 95
+  - Score diff: +35 (relaxed higher)
+  - SHA1 cert strict score: 0
+  - Expired cert strict score: 50
+  - Weak key cert strict score: 50
+

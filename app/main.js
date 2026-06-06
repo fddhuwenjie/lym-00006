@@ -12,6 +12,17 @@ const {
 } = require('./test_certificates');
 const { ctLog } = require('./ct_log');
 const { verifyEmbeddedSCTs, getEmbeddedSCTs } = require('./sct_parser');
+const {
+  createDefaultPolicies,
+  addPolicy,
+  getPolicy,
+  getAllPolicies,
+  deletePolicy,
+  updatePolicy,
+  evaluateCertificate,
+  evaluateBatchSites,
+  generateExpiryCalendar,
+} = require('./compliance_policy');
 
 const app = express();
 const PORT = process.env.PORT || 8006;
@@ -26,6 +37,7 @@ async function initialize() {
   if (initialized) return;
   initMockRevocationData();
   generateAllTestCertificates();
+  createDefaultPolicies();
   initialized = true;
   console.log('服务初始化完成');
 }
@@ -33,8 +45,17 @@ async function initialize() {
 app.get('/', (req, res) => {
   res.json({
     name: 'X.509 证书解析与吊销验证 API',
-    version: '1.1.0',
-    features: ['证书解析', '证书链构建与验证', '吊销状态检查', '批量分析', '证书透明度日志(CT)'],
+    version: '2.0.0',
+    features: [
+      '证书解析',
+      '证书链构建与验证',
+      '吊销状态检查',
+      '批量分析',
+      '证书透明度日志(CT)',
+      '证书生命周期巡检',
+      '策略合规扫描',
+      '过期日历',
+    ],
     endpoints: {
       'POST /api/v1/certificate/parse': '解析证书',
       'POST /api/v1/certificate/chain/build': '构建证书链',
@@ -53,6 +74,14 @@ app.get('/', (req, res) => {
       'GET /api/v1/ct/proof/by-hash': '按叶子哈希获取审计证明',
       'POST /api/v1/ct/sct/verify': '验证SCT有效性',
       'POST /api/v1/ct/sct/parse': '解析证书中嵌入的SCT列表',
+      'GET /api/v1/compliance/policies': '获取所有合规策略',
+      'GET /api/v1/compliance/policies/{name}': '获取指定合规策略',
+      'POST /api/v1/compliance/policies': '创建新的合规策略',
+      'PUT /api/v1/compliance/policies/{name}': '更新指定合规策略',
+      'DELETE /api/v1/compliance/policies/{name}': '删除指定合规策略',
+      'POST /api/v1/compliance/audit/certificate': '单证书合规巡检',
+      'POST /api/v1/compliance/audit/batch': '批量站点合规巡检',
+      'POST /api/v1/compliance/calendar': '证书过期日历',
     },
   });
 });
@@ -384,6 +413,124 @@ app.post('/api/v1/ct/sct/parse', (req, res) => {
     res.json(result);
   } catch (e) {
     res.status(400).json({ error: `解析SCT失败: ${e.message}` });
+  }
+});
+
+app.get('/api/v1/compliance/policies', (req, res) => {
+  try {
+    const policies = getAllPolicies();
+    res.json({
+      count: policies.length,
+      policies: policies,
+    });
+  } catch (e) {
+    res.status(500).json({ error: `获取策略列表失败: ${e.message}` });
+  }
+});
+
+app.get('/api/v1/compliance/policies/:name', (req, res) => {
+  try {
+    const name = req.params.name;
+    const policy = getPolicy(name);
+    if (!policy) {
+      return res.status(404).json({ error: `策略 ${name} 不存在` });
+    }
+    res.json(policy);
+  } catch (e) {
+    res.status(500).json({ error: `获取策略失败: ${e.message}` });
+  }
+});
+
+app.post('/api/v1/compliance/policies', (req, res) => {
+  try {
+    const { name, display_name, description, rules } = req.body;
+    if (!name) {
+      return res.status(400).json({ error: '策略名称不能为空' });
+    }
+    if (!rules || !Array.isArray(rules)) {
+      return res.status(400).json({ error: '规则列表不能为空且必须是数组' });
+    }
+    const policy = addPolicy({ name, display_name, description, rules });
+    res.json({
+      status: 'success',
+      message: `策略 ${name} 创建成功`,
+      policy: policy,
+    });
+  } catch (e) {
+    res.status(400).json({ error: `创建策略失败: ${e.message}` });
+  }
+});
+
+app.put('/api/v1/compliance/policies/:name', (req, res) => {
+  try {
+    const name = req.params.name;
+    const { display_name, description, rules } = req.body;
+    const policy = updatePolicy(name, { display_name, description, rules });
+    res.json({
+      status: 'success',
+      message: `策略 ${name} 更新成功`,
+      policy: policy,
+    });
+  } catch (e) {
+    res.status(400).json({ error: `更新策略失败: ${e.message}` });
+  }
+});
+
+app.delete('/api/v1/compliance/policies/:name', (req, res) => {
+  try {
+    const name = req.params.name;
+    deletePolicy(name);
+    res.json({
+      status: 'success',
+      message: `策略 ${name} 删除成功`,
+    });
+  } catch (e) {
+    res.status(400).json({ error: `删除策略失败: ${e.message}` });
+  }
+});
+
+app.post('/api/v1/compliance/audit/certificate', async (req, res) => {
+  try {
+    const { certificate, policy_name, format = 'pem' } = req.body;
+    if (!certificate) {
+      return res.status(400).json({ error: '证书数据不能为空' });
+    }
+    if (!policy_name) {
+      return res.status(400).json({ error: '策略名称不能为空' });
+    }
+    const result = evaluateCertificate(certificate, policy_name, format);
+    res.json(result);
+  } catch (e) {
+    res.status(400).json({ error: `证书巡检失败: ${e.message}` });
+  }
+});
+
+app.post('/api/v1/compliance/audit/batch', async (req, res) => {
+  try {
+    const { sites, policy_name } = req.body;
+    if (!sites || !Array.isArray(sites)) {
+      return res.status(400).json({ error: '站点列表不能为空且必须是数组' });
+    }
+    if (!policy_name) {
+      return res.status(400).json({ error: '策略名称不能为空' });
+    }
+    const result = evaluateBatchSites(sites, policy_name);
+    res.json(result);
+  } catch (e) {
+    res.status(400).json({ error: `批量巡检失败: ${e.message}` });
+  }
+});
+
+app.post('/api/v1/compliance/calendar', async (req, res) => {
+  try {
+    const { certificates, days_ahead = 90, format = 'json' } = req.body;
+    if (!certificates || !Array.isArray(certificates)) {
+      return res.status(400).json({ error: '证书列表不能为空且必须是数组' });
+    }
+    const result = generateExpiryCalendar(certificates, days_ahead, format);
+    res.json(result);
+  } catch (e) {
+    res.status(400).json({ error: `生成过期日历失败: ${e.message}` });
   }
 });
 
